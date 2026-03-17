@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中文語法神經衰弱</title>
+    <style>
+        :root {
+            --primary-color: #4CAF50;
+            --bg-color: #f4f4f9;
+            --card-bg: #fff;
+            --card-back: #2c3e50;
+            --text-color: #333;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 { color: var(--primary-color); }
+        
+        /* 遊戲區域切換 */
+        .screen { display: none; }
+        .screen.active { display: block; }
+
+        /* 設定畫面 */
+        #setup-screen input {
+            padding: 10px;
+            font-size: 16px;
+            width: 100px;
+            text-align: center;
+            margin: 10px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover { background-color: #45a049; }
+
+        /* 遊戲畫面 */
+        #scoreboard {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-bottom: 20px;
+            font-size: 18px;
+            font-weight: bold;
+        }
+        .player-score {
+            padding: 10px;
+            border-radius: 5px;
+            background: #e0e0e0;
+        }
+        .player-score.active-player {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        /* 卡片網格 */
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .card {
+            aspect-ratio: 3 / 2;
+            perspective: 1000px;
+            cursor: pointer;
+        }
+        .card-inner {
+            width: 100%;
+            height: 100%;
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+            position: relative;
+        }
+        .card.flipped .card-inner, .card.matched .card-inner {
+            transform: rotateY(180deg);
+        }
+        .card-front, .card-back {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        .card-front {
+            background-color: var(--card-back);
+            color: white;
+            font-size: 24px;
+        }
+        .card-front::after { content: "？"; }
+        .card-back {
+            background-color: var(--card-bg);
+            color: var(--text-color);
+            transform: rotateY(180deg);
+            font-size: 18px;
+            font-weight: bold;
+            border: 2px solid var(--primary-color);
+        }
+        .card.matched .card-back {
+            background-color: #d4edda;
+            border-color: #28a745;
+        }
+
+        /* 響應式設計 */
+        @media (max-width: 600px) {
+            #game-board { grid-template-columns: repeat(2, 1fr); }
+            .card-back { font-size: 14px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen" class="screen active">
+        <h1>語法記憶配對遊戲</h1>
+        <p>找出相同的句子卡片，配對成功得 1 分！</p>
+        <label for="player-count">請問有幾位玩家要一起遊玩？</label><br>
+        <input type="number" id="player-count" min="1" value="2"><br>
+        <button onclick="startGame()">開始遊戲</button>
+    </div>
+
+    <div id="game-screen" class="screen">
+        <h1>遊戲進行中</h1>
+        <div id="scoreboard"></div>
+        <div id="game-board"></div>
+    </div>
+
+    <div id="result-screen" class="screen">
+        <h1>遊戲結束！</h1>
+        <h2 id="winner-announcement"></h2>
+        <div id="final-scores"></div>
+        <button onclick="location.reload()" style="margin-top: 20px;">再玩一次</button>
+    </div>
+
+    <script>
+        // 遊戲資料 (來自教材的例句)
+        const baseCards = [
+            "我去過美國。",
+            "他學過漢語。",
+            "李老師教過三年英語。",
+            "我沒去過美國。",
+            "他吃過日本菜",
+            "法國，我才去過一次。",
+            "一本書才五十塊。",
+            "他才學三個月中文。"
+        ];
+
+        let numPlayers = 1;
+        let scores = [];
+        let currentPlayerIndex = 0;
+        let deck = [];
+        let flippedCards = [];
+        let matchedPairs = 0;
+        let isLocked = false; // 防止動畫期間點擊
+
+        function startGame() {
+            const input = document.getElementById('player-count').value;
+            numPlayers = parseInt(input);
+            if (numPlayers < 1 || isNaN(numPlayers)) {
+                alert("請輸入有效的玩家人數！");
+                return;
+            }
+
+            scores = new Array(numPlayers).fill(0);
+            currentPlayerIndex = 0;
+            matchedPairs = 0;
+            
+            setupDeck();
+            renderScoreboard();
+            renderBoard();
+
+            document.getElementById('setup-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.add('active');
+        }
+
+        function setupDeck() {
+            // 建立配對卡牌並洗牌
+            deck = [...baseCards, ...baseCards];
+            deck.sort(() => Math.random() - 0.5);
+        }
+
+        function renderScoreboard() {
+            const board = document.getElementById('scoreboard');
+            board.innerHTML = '';
+            for (let i = 0; i < numPlayers; i++) {
+                const div = document.createElement('div');
+                div.className = `player-score ${i === currentPlayerIndex ? 'active-player' : ''}`;
+                div.id = `player-score-${i}`;
+                div.innerText = `玩家 ${i + 1}: ${scores[i]} 分`;
+                board.appendChild(div);
+            }
+        }
+
+        function updateScoreboard() {
+            for (let i = 0; i < numPlayers; i++) {
+                const el = document.getElementById(`player-score-${i}`);
+                el.innerText = `玩家 ${i + 1}: ${scores[i]} 分`;
+                if (i === currentPlayerIndex) {
+                    el.classList.add('active-player');
+                } else {
+                    el.classList.remove('active-player');
+                }
+            }
+        }
+
+        function renderBoard() {
+            const board = document.getElementById('game-board');
+            board.innerHTML = '';
+            deck.forEach((text, index) => {
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.dataset.index = index;
+                card.dataset.text = text;
+                card.onclick = () => flipCard(card);
+
+                card.innerHTML = `
+                    <div class="card-inner">
+                        <div class="card-front"></div>
+                        <div class="card-back">${text}</div>
+                    </div>
+                `;
+                board.appendChild(card);
+            });
+        }
+
+        function flipCard(card) {
+            if (isLocked) return;
+            if (card.classList.contains('flipped') || card.classList.contains('matched')) return;
+
+            card.classList.add('flipped');
+            flippedCards.push(card);
+
+            if (flippedCards.length === 2) {
+                checkMatch();
+            }
+        }
+
+        function checkMatch() {
+            isLocked = true;
+            const [card1, card2] = flippedCards;
+            const match = card1.dataset.text === card2.dataset.text;
+
+            if (match) {
+                setTimeout(() => {
+                    card1.classList.add('matched');
+                    card2.classList.add('matched');
+                    scores[currentPlayerIndex]++;
+                    matchedPairs++;
+                    flippedCards = [];
+                    updateScoreboard();
+                    isLocked = false;
+                    checkGameOver();
+                    // 配對成功，同一位玩家繼續
+                }, 500);
+            } else {
+                setTimeout(() => {
+                    card1.classList.remove('flipped');
+                    card2.classList.remove('flipped');
+                    flippedCards = [];
+                    // 換下一位玩家
+                    currentPlayerIndex = (currentPlayerIndex + 1) % numPlayers;
+                    updateScoreboard();
+                    isLocked = false;
+                }, 1500); // 留 1.5 秒讓玩家記住牌
+            }
+        }
+
+        function checkGameOver() {
+            if (matchedPairs === baseCards.length) {
+                setTimeout(showResults, 500);
+            }
+        }
+
+        function showResults() {
+            document.getElementById('game-screen').classList.remove('active');
+            document.getElementById('result-screen').classList.add('active');
+
+            const maxScore = Math.max(...scores);
+            const winners = [];
+            scores.forEach((score, index) => {
+                if (score === maxScore) winners.push(index + 1);
+            });
+
+            const announceEl = document.getElementById('winner-announcement');
+            if (winners.length === 1) {
+                announceEl.innerText = `🏆 恭喜 玩家 ${winners[0]} 獲得第一名！`;
+            } else {
+                announceEl.innerText = `🏆 恭喜 玩家 ${winners.join('、')} 並列第一名！`;
+            }
+
+            const finalScoresEl = document.getElementById('final-scores');
+            finalScoresEl.innerHTML = scores.map((score, index) => 
+                `<p>玩家 ${index + 1} : ${score} 分</p>`
+            ).join('');
+        }
+    </script>
+</body>
+</html>
