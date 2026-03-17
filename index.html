@@ -22,11 +22,11 @@
         }
         h1 { color: var(--primary-color); }
         
-        /* 遊戲區域切換 */
+        /* 遊戲區域切換 (画面切り替え用) */
         .screen { display: none; }
         .screen.active { display: block; }
 
-        /* 設定畫面 */
+        /* 設定畫面 (設定画面) */
         #setup-screen input {
             padding: 10px;
             font-size: 16px;
@@ -46,7 +46,7 @@
         }
         button:hover { background-color: #45a049; }
 
-        /* 遊戲畫面 */
+        /* 遊戲畫面 (ゲーム画面) */
         #scoreboard {
             display: flex;
             justify-content: center;
@@ -65,7 +65,7 @@
             color: white;
         }
 
-        /* 卡片網格 */
+        /* 卡片網格 (カードのグリッド) */
         #game-board {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
@@ -120,7 +120,7 @@
             border-color: #28a745;
         }
 
-        /* 響應式設計 */
+        /* 響應式設計 (スマホ対応) */
         @media (max-width: 600px) {
             #game-board { grid-template-columns: repeat(2, 1fr); }
             .card-back { font-size: 14px; }
@@ -131,7 +131,7 @@
 
     <div id="setup-screen" class="screen active">
         <h1>語法記憶配對遊戲</h1>
-        <p>找出相同的句子卡片，配對成功得 1 分！</p>
+        <p>找出相同的句子卡片，配對成功得 1 分！<br>（點擊卡片時會朗讀出句子）</p>
         <label for="player-count">請問有幾位玩家要一起遊玩？</label><br>
         <input type="number" id="player-count" min="1" value="2"><br>
         <button onclick="startGame()">開始遊戲</button>
@@ -151,7 +151,7 @@
     </div>
 
     <script>
-        // 遊戲資料 (來自教材的例句)
+        // 教材からの例文
         const baseCards = [
             "我去過美國。",
             "他學過漢語。",
@@ -169,7 +169,7 @@
         let deck = [];
         let flippedCards = [];
         let matchedPairs = 0;
-        let isLocked = false; // 防止動畫期間點擊
+        let isLocked = false; 
 
         function startGame() {
             const input = document.getElementById('player-count').value;
@@ -192,7 +192,7 @@
         }
 
         function setupDeck() {
-            // 建立配對卡牌並洗牌
+            // ペアを作りシャッフルする
             deck = [...baseCards, ...baseCards];
             deck.sort(() => Math.random() - 0.5);
         }
@@ -241,12 +241,31 @@
             });
         }
 
+        // --- 音声読み上げ用の関数を追加 ---
+        function speakText(text) {
+            if ('speechSynthesis' in window) {
+                // 連続でめくった際に前の音声をキャンセルする
+                window.speechSynthesis.cancel();
+                
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'zh-TW'; // 台湾華語の発音に設定
+                utterance.rate = 0.9;     // 少しだけゆっくり（1.0が標準）
+                
+                window.speechSynthesis.speak(utterance);
+            } else {
+                console.log("お使いのブラウザは音声合成に対応していません。");
+            }
+        }
+
         function flipCard(card) {
             if (isLocked) return;
             if (card.classList.contains('flipped') || card.classList.contains('matched')) return;
 
             card.classList.add('flipped');
             flippedCards.push(card);
+
+            // --- カードをめくった瞬間にテキストを読み上げる ---
+            speakText(card.dataset.text);
 
             if (flippedCards.length === 2) {
                 checkMatch();
@@ -268,18 +287,17 @@
                     updateScoreboard();
                     isLocked = false;
                     checkGameOver();
-                    // 配對成功，同一位玩家繼續
                 }, 500);
             } else {
                 setTimeout(() => {
                     card1.classList.remove('flipped');
                     card2.classList.remove('flipped');
                     flippedCards = [];
-                    // 換下一位玩家
+                    // 次のプレイヤーへ
                     currentPlayerIndex = (currentPlayerIndex + 1) % numPlayers;
                     updateScoreboard();
                     isLocked = false;
-                }, 1500); // 留 1.5 秒讓玩家記住牌
+                }, 1500);
             }
         }
 
